@@ -4,6 +4,12 @@
 
 本仓库不分发 WorkBuddy。请自行提供已获授权的 DMG，所有转换均在本机完成。
 
+## 效果图
+
+WorkBuddy AI 5.3.11 在 Linux 本地构建运行：
+
+![WorkBuddy AI 在 Linux 上运行](assets/workbuddy-ai-linux-screenshot.png)
+
 ## 已验证版本
 
 已使用 `WorkBuddy-darwin-x64-5.3.11.35467229-79b170a5.dmg` 验证：

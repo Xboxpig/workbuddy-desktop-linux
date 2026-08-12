@@ -7,6 +7,12 @@ and builds `.deb`, `.rpm`, pacman, or AppImage artifacts.
 This project does not redistribute WorkBuddy. You supply your own authorized
 DMG; the build happens locally.
 
+## Screenshot
+
+WorkBuddy AI 5.3.11 running from a local Linux build:
+
+![WorkBuddy AI running on Linux](assets/workbuddy-ai-linux-screenshot.png)
+
 ## Status
 
 Validated with `WorkBuddy-darwin-x64-5.3.11.35467229-79b170a5.dmg`:
