@@ -1,0 +1,18 @@
+[Desktop Entry]
+Name=WorkBuddy AI
+Comment=Run WorkBuddy AI on Linux
+Exec=/usr/bin/workbuddy-ai %u
+Icon=workbuddy-ai
+Terminal=false
+Type=Application
+Categories=Development;Office;
+MimeType=x-scheme-handler/workbuddy-ai;
+Keywords=workbuddy;ai;agent;coding;
+StartupNotify=true
+StartupWMClass=workbuddy-ai
+X-GNOME-WMClass=workbuddy-ai
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/usr/bin/workbuddy-ai --new-instance

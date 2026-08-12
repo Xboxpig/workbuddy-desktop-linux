@@ -7,6 +7,7 @@
 # ---- Build native modules in a clean directory ----
 ELECTRON_REBUILD_PACKAGE="@electron/rebuild@4.0.4"
 ELECTRON_REBUILD_NODE_ABI_PACKAGE="node-abi@^4.31.0"
+export NPM_CONFIG_REGISTRY="${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}"
 
 version_lt() {
     [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]
@@ -200,8 +201,8 @@ process.stdout.write(version);
         [ "$prebuilt_watcher_version" = "$parcel_watcher_version" ] || \
             error "Prebuilt @parcel/watcher version mismatch: expected $parcel_watcher_version, got ${prebuilt_watcher_version:-unknown}"
 
-        # The Nix output is a minimal node_modules-shaped tree containing the
-        # watcher and its complete runtime dependency closure. Copy every entry
+        # The supplied source is a minimal node_modules-shaped tree containing
+        # the watcher and its complete runtime dependency closure. Copy every entry
         # except the two native modules already installed and pruned above.
         for staged_dependency in "$prebuilt_modules_source"/*; do
             [ -e "$staged_dependency" ] || continue
@@ -277,9 +278,11 @@ build_native_modules() {
         warn "Using better-sqlite3@$bs3_build_ver for Electron v$ELECTRON_VERSION compatibility (DMG has $bs3_ver)"
     fi
 
-    if [ -n "${CODEX_NATIVE_MODULES_SOURCE:-}" ]; then
-        install_native_modules_from_source "$app_extracted" "$CODEX_NATIVE_MODULES_SOURCE" "$bs3_build_ver" "$npty_ver"
-        stage_parcel_watcher_for_linux "$app_extracted" "$CODEX_NATIVE_MODULES_SOURCE"
+    if [ -n "${WORKBUDDY_NATIVE_MODULES_SOURCE:-}" ]; then
+        install_native_modules_from_source "$app_extracted" "$WORKBUDDY_NATIVE_MODULES_SOURCE" "$bs3_build_ver" "$npty_ver"
+        if [ "${APP_REQUIRES_PARCEL_WATCHER:-1}" = "1" ]; then
+            stage_parcel_watcher_for_linux "$app_extracted" "$WORKBUDDY_NATIVE_MODULES_SOURCE"
+        fi
         return 0
     fi
 
@@ -318,7 +321,9 @@ build_native_modules() {
     cp -r "$build_dir/node_modules/node-pty" "$app_extracted/node_modules/"
     prune_native_module_build_artifacts "$app_extracted/node_modules/better-sqlite3"
     prune_native_module_build_artifacts "$app_extracted/node_modules/node-pty"
-    stage_parcel_watcher_for_linux "$app_extracted"
+    if [ "${APP_REQUIRES_PARCEL_WATCHER:-1}" = "1" ]; then
+        stage_parcel_watcher_for_linux "$app_extracted"
+    fi
 }
 
 install_native_modules_from_source() {
@@ -365,10 +370,10 @@ download_electron() {
     esac
 
     local electron_zip="electron-v${ELECTRON_VERSION}-linux-${electron_arch}.zip"
-    if [ -n "${CODEX_ELECTRON_ZIP_SOURCE:-}" ]; then
-        [ -f "$CODEX_ELECTRON_ZIP_SOURCE" ] || error "CODEX_ELECTRON_ZIP_SOURCE does not exist: $CODEX_ELECTRON_ZIP_SOURCE"
-        info "Using Electron runtime archive: $CODEX_ELECTRON_ZIP_SOURCE"
-        cp "$CODEX_ELECTRON_ZIP_SOURCE" "$WORK_DIR/electron.zip"
+    if [ -n "${WORKBUDDY_ELECTRON_ZIP_SOURCE:-}" ]; then
+        [ -f "$WORKBUDDY_ELECTRON_ZIP_SOURCE" ] || error "WORKBUDDY_ELECTRON_ZIP_SOURCE does not exist: $WORKBUDDY_ELECTRON_ZIP_SOURCE"
+        info "Using Electron runtime archive: $WORKBUDDY_ELECTRON_ZIP_SOURCE"
+        cp "$WORKBUDDY_ELECTRON_ZIP_SOURCE" "$WORK_DIR/electron.zip"
         mkdir -p "$INSTALL_DIR"
         cd "$INSTALL_DIR"
         unzip -qo "$WORK_DIR/electron.zip"
@@ -383,7 +388,7 @@ download_electron() {
     else
         url="https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/${electron_zip}"
     fi
-    local electron_cache_dir="${CODEX_ELECTRON_CACHE_DIR:-$HOME/.cache/codex-desktop/electron}"
+    local electron_cache_dir="${WORKBUDDY_ELECTRON_CACHE_DIR:-$HOME/.cache/workbuddy-ai/electron}"
     local cached_zip="$electron_cache_dir/$electron_zip"
     local partial_zip="$cached_zip.part"
 

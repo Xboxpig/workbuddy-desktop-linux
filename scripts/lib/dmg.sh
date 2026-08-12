@@ -1,12 +1,13 @@
 #!/bin/bash
-# Codex.dmg download, extraction, and Electron-version detection from app metadata.
+# WorkBuddy.dmg extraction and Electron-version detection from app metadata.
 #
 # Sourced by install.sh. Do not run directly.
 # shellcheck shell=bash
 
-# ---- Download or find Codex DMG ----
-DEFAULT_DMG_URL="https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg"
-DMG_URL="${CODEX_UPSTREAM_DMG_URL:-$DEFAULT_DMG_URL}"
+# WorkBuddy does not publish a stable unauthenticated DMG endpoint. Callers
+# must provide a DMG explicitly or place it at ./WorkBuddy.dmg.
+DEFAULT_DMG_URL=""
+DMG_URL="${WORKBUDDY_UPSTREAM_DMG_URL:-$DEFAULT_DMG_URL}"
 DMG_REMOTE_FINGERPRINT=""
 
 redact_dmg_url() {
@@ -209,30 +210,16 @@ get_dmg() {
     local download_fingerprint=""
     local tmp_dest="$dmg_dest.part"
 
-    if dmg_refresh_mode_is_pinned; then
-        if [ -s "$dmg_dest" ]; then
-            warn "CODEX_DMG_REFRESH_MODE=pinned; using cached DMG without checking upstream: $dmg_dest"
-            echo "$dmg_dest"
-            return
-        fi
-
-        error "CODEX_DMG_REFRESH_MODE=pinned requires an existing cached DMG at $dmg_dest or an explicit DMG path"
-    fi
-
-    validate_dmg_url "$DMG_URL"
-
-    # Reuse existing DMG only when it still matches upstream metadata.
+    # A local WorkBuddy.dmg is an explicit user-provided source. Do not contact
+    # any endpoint before using it.
     if [ -s "$dmg_dest" ]; then
-        DMG_REMOTE_FINGERPRINT=""
-        if cached_dmg_is_fresh "$dmg_dest" "$metadata_path" "$DMG_URL"; then
-            info "Using cached DMG: $dmg_dest ($(du -h "$dmg_dest" | cut -f1))"
-            echo "$dmg_dest"
-            return
-        fi
-
-        download_fingerprint="$DMG_REMOTE_FINGERPRINT"
-        info "Refreshing stale cached DMG: $dmg_dest"
+        info "Using local WorkBuddy DMG: $dmg_dest ($(du -h "$dmg_dest" | cut -f1))"
+        echo "$dmg_dest"
+        return
     fi
+
+    [ -n "$DMG_URL" ] || error "No WorkBuddy DMG URL is configured. Pass the DMG path to ./install.sh or place it at $dmg_dest"
+    validate_dmg_url "$DMG_URL"
 
     if [ -z "$download_fingerprint" ]; then
         if ! download_fingerprint="$(fetch_dmg_remote_fingerprint "$DMG_URL")"; then
@@ -241,7 +228,7 @@ get_dmg() {
         fi
     fi
 
-    info "Downloading ChatGPT Desktop DMG..."
+    info "Downloading WorkBuddy AI DMG..."
     info "URL: $(redact_dmg_url "$DMG_URL")"
 
     rm -f "$tmp_dest"

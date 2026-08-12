@@ -1,21 +1,12 @@
-# Maintainer: ChatGPT Desktop for Linux Maintainers
+# Maintainer: WorkBuddy AI for Linux Maintainers
 pkgname=__PACKAGE_NAME__
 pkgver=__PKGVER__
 pkgrel=__PKGREL__
-pkgdesc="ChatGPT Desktop for Linux — community-built from the macOS DMG"
+pkgdesc="WorkBuddy AI for Linux — built locally from an authorized macOS DMG"
 arch=('__ARCH__')
-url="https://github.com/ilysenko/codex-desktop-linux"
+url="https://github.com/Xboxpig/workbuddy-desktop-linux"
 license=('MIT')
 depends=(
-    'python'
-    'p7zip'
-    'polkit'
-    'curl'
-    'unzip'
-    'xdg-utils'
-    'gcc'
-    'make'
-    # Electron runtime libraries
     'alsa-lib'
     'at-spi2-core'
     'atk'
@@ -37,16 +28,10 @@ depends=(
     'nspr'
     'nss'
     'pango'
-__LINUX_FEATURE_DEPENDENCIES__
-)
-optdepends=(
-    'nodejs>=22.22.0: optional override for the bundled managed Node.js runtime'
-    'npm: optional override for Codex CLI install/update flows'
-    'zenity: GTK dialog fallback when the Codex CLI is missing'
-    'kdialog: KDE dialog fallback when the Codex CLI is missing'
+    'ripgrep'
+    'xdg-utils'
 )
 options=(!debug !strip)
-install=__PACKAGE_NAME__.install
 source=()
 sha256sums=()
 

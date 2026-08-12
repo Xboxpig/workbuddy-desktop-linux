@@ -1,5 +1,5 @@
 #!/bin/bash
-# Driver for the Linux ASAR patcher (scripts/patch-linux-window-ui.js).
+# WorkBuddy ASAR extraction and Linux-native resource staging.
 #
 # Sourced by install.sh. Do not run directly.
 # shellcheck shell=bash
@@ -62,52 +62,158 @@ if (strategyDrift.length > 0) {
 NODE
 }
 
-# ---- Extract and patch app.asar ----
+workbuddy_stage_system_ripgrep() {
+    local app_extracted="$1"
+    local ripgrep_dir="$app_extracted/cli/vendor/ripgrep"
+    local target_dir
+    local system_rg
+
+    case "${ARCH:-$(uname -m)}" in
+        x86_64) target_dir="$ripgrep_dir/x64-linux" ;;
+        aarch64) target_dir="$ripgrep_dir/arm64-linux" ;;
+        *) error "WorkBuddy bundled ripgrep is unsupported on architecture: ${ARCH:-$(uname -m)}" ;;
+    esac
+
+    system_rg="$(workbuddy_ripgrep_source)"
+    [ -x "$system_rg" ] || error "ripgrep (rg) is required to stage WorkBuddy's Linux search tool"
+    mkdir -p "$target_dir"
+    cp "$system_rg" "$target_dir/rg"
+    chmod 0755 "$target_dir/rg"
+    info "Staged Linux ripgrep from $system_rg"
+}
+
+workbuddy_ripgrep_source() {
+    local candidate
+
+    if [ -n "${WORKBUDDY_RIPGREP_SOURCE:-}" ]; then
+        candidate="$WORKBUDDY_RIPGREP_SOURCE"
+    else
+        # Prefer the distribution binary over a tool bundled by another
+        # desktop app. The package builders declare ripgrep as a runtime
+        # dependency for the staged binary's shared-library requirements.
+        for candidate in /usr/bin/rg /bin/rg "$(command -v rg || true)"; do
+            [ -x "$candidate" ] && break
+        done
+    fi
+    [ -x "${candidate:-}" ] || error "ripgrep (rg) is required to stage WorkBuddy's Linux search tool"
+    printf '%s\n' "$candidate"
+}
+
+workbuddy_fill_missing_unpacked_references() {
+    local unpacked_root="$1"
+    local system_rg
+    local python_bin
+    local target
+    local -a ripgrep_targets=(
+        "cli/vendor/ripgrep/x64-win32/rg.exe"
+        "cli/vendor/ripgrep/x64-win32/ripgrep.node"
+        "cli/vendor/ripgrep/x64-linux/ripgrep.node"
+        "cli/vendor/ripgrep/arm64-linux/rg"
+        "cli/vendor/ripgrep/arm64-linux/ripgrep.node"
+        "cli/vendor/ripgrep/arm64-darwin/rg"
+        "cli/vendor/ripgrep/arm64-darwin/ripgrep.node"
+    )
+    local -a python_targets=(
+        "node_modules/@tencent/qimei-node/build/node_gyp_bins/python3"
+        "node_modules/nunjucks/node_modules/fsevents/build/node_gyp_bins/python3"
+    )
+
+    system_rg="$(workbuddy_ripgrep_source)"
+    python_bin="$(command -v python3 || true)"
+    [ -x "$python_bin" ] || error "python3 is required to materialize WorkBuddy's ASAR resources"
+
+    for target in "${ripgrep_targets[@]}"; do
+        target="$unpacked_root/$target"
+        [ -e "$target" ] && continue
+        mkdir -p "$(dirname "$target")"
+        cp "$system_rg" "$target"
+        chmod 0755 "$target"
+    done
+    for target in "${python_targets[@]}"; do
+        target="$unpacked_root/$target"
+        [ -e "$target" ] && continue
+        mkdir -p "$(dirname "$target")"
+        cp "$python_bin" "$target"
+        chmod 0755 "$target"
+    done
+}
+
+workbuddy_stage_linux_pty() {
+    local app_extracted="$1"
+    local cli_root="$app_extracted/cli"
+    local package_json="$cli_root/package.json"
+    local pty_version
+    local platform_package
+    local staging_dir="$WORK_DIR/workbuddy-linux-pty"
+
+    [ -f "$package_json" ] || error "WorkBuddy CLI package metadata is missing: $package_json"
+    pty_version="$(node -p "require('$package_json').dependencies?.['@lydell/node-pty'] ?? ''" 2>/dev/null || true)"
+    case "${ARCH:-$(uname -m)}" in
+        x86_64) platform_package="@lydell/node-pty-linux-x64" ;;
+        aarch64)
+            platform_package="@lydell/node-pty-linux-arm64"
+            ;;
+        *) error "WorkBuddy bundled CLI PTY is unsupported on architecture: ${ARCH:-$(uname -m)}" ;;
+    esac
+    [ -n "$pty_version" ] || error "WorkBuddy CLI does not declare @lydell/node-pty"
+
+    rm -rf "$staging_dir"
+    mkdir -p "$staging_dir"
+    npm install --prefix "$staging_dir" --no-save --package-lock=false --ignore-scripts \
+        "$platform_package@$pty_version" >&2
+    [ -d "$staging_dir/node_modules/$platform_package" ] || error "Could not install $platform_package@$pty_version"
+    mkdir -p "$cli_root/node_modules/@lydell"
+    rm -rf "$cli_root/node_modules/$platform_package"
+    cp -a "$staging_dir/node_modules/$platform_package" "$cli_root/node_modules/@lydell/"
+    info "Staged WorkBuddy CLI PTY package: $platform_package@$pty_version"
+}
+
+# ---- Extract and prepare WorkBuddy app.asar ----
 patch_asar() {
     local app_dir="$1"
     local resources_dir="$app_dir/Contents/Resources"
-    local -a patch_args=()
+    local staged_resources_dir="$WORK_DIR/workbuddy-resources"
 
     [ -f "$resources_dir/app.asar" ] || error "app.asar not found in $resources_dir"
 
     info "Extracting app.asar..."
     cd "$WORK_DIR"
-    npx --yes asar extract "$resources_dir/app.asar" app-extracted
+    # The macOS artifact's ASAR header references platform resources that are
+    # intentionally absent from the x64 DMG. Copy those resources first, then
+    # let asar materialize the complete application tree.
+    mkdir -p "$staged_resources_dir"
+    cp "$resources_dir/app.asar" "$staged_resources_dir/app.asar"
+    cp -a "$resources_dir/app.asar.unpacked" "$staged_resources_dir/app.asar.unpacked"
+    workbuddy_stage_system_ripgrep "$staged_resources_dir/app.asar.unpacked"
+    workbuddy_fill_missing_unpacked_references "$staged_resources_dir/app.asar.unpacked"
+    npx --yes asar extract "$staged_resources_dir/app.asar" app-extracted
 
     # Copy unpacked native modules if they exist
-    if [ -d "$resources_dir/app.asar.unpacked" ]; then
-        cp -r "$resources_dir/app.asar.unpacked/"* app-extracted/ 2>/dev/null || true
+    if [ -d "$staged_resources_dir/app.asar.unpacked" ]; then
+        cp -a "$staged_resources_dir/app.asar.unpacked/." app-extracted/
     fi
 
-    # Remove macOS-only modules
-    rm -rf "$WORK_DIR/app-extracted/node_modules/sparkle-darwin" 2>/dev/null || true
-    find "$WORK_DIR/app-extracted" -name "sparkle.node" -delete 2>/dev/null || true
+    # macOS-only modules are not loadable on Linux. Their call sites are
+    # platform-gated by upstream, so deleting these avoids accidental loads.
+    rm -rf "$WORK_DIR/app-extracted/node_modules/@tencent/qimei-node"
+    find "$WORK_DIR/app-extracted" -name '*.node' -exec sh -c 'file "$1" | grep -q "Mach-O" && rm -f "$1" || true' _ {} \;
 
     # Build native modules in clean environment and copy back
+    APP_REQUIRES_PARCEL_WATCHER=0
     build_native_modules "$WORK_DIR/app-extracted"
-
-    info "Patching Linux window and shell behavior..."
-    # Always produce a report: enforcement and the end-of-build summary need it,
-    # and install.sh persists it into the app's .codex-linux/ directory.
-    local patch_report_json="${CODEX_PATCH_REPORT_JSON:-$WORK_DIR/patch-report.json}"
-    mkdir -p "$(dirname "$patch_report_json")"
-    patch_args+=(--report-json "$patch_report_json")
-    if [ "${CODEX_ENFORCE_CRITICAL_PATCHES:-1}" != "0" ]; then
-        patch_args+=(--enforce-critical)
-    else
-        warn "Critical patch enforcement disabled (CODEX_ENFORCE_CRITICAL_PATCHES=0)"
-    fi
-    node "$SCRIPT_DIR/scripts/patch-linux-window-ui.js" "${patch_args[@]}" "$WORK_DIR/app-extracted"
-    CODEX_PATCH_REPORT_RESOLVED="$patch_report_json"
-    print_patch_report_summary "$patch_report_json"
+    workbuddy_stage_linux_pty "$WORK_DIR/app-extracted"
 
     # Repack
-    info "Repacking app.asar..."
+    info "Repacking WorkBuddy app.asar..."
     cd "$WORK_DIR"
     (cd app-extracted && find . -type f | LC_ALL=C sort | sed 's#^\./##') > "$WORK_DIR/app.asar.ordering"
-    npx asar pack app-extracted app.asar --ordering "$WORK_DIR/app.asar.ordering" --unpack "{*.node,*.so,*.dylib}" 2>/dev/null
+    # WorkBuddy resolves its bundled CLI through app.asar.unpacked. Keeping
+    # the complete CLI tree external also preserves its executable entrypoints
+    # and vendor assets in the layout the upstream main process expects.
+    npx asar pack app-extracted app.asar --ordering "$WORK_DIR/app.asar.ordering" \
+        --unpack "{*.node,*.so,*.dylib}" --unpack-dir "cli" 2>/dev/null
 
-    info "app.asar patched"
+    info "WorkBuddy app.asar prepared"
 }
 
 inspect_rebuild_candidate() {

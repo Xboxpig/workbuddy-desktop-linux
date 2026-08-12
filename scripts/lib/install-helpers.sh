@@ -44,54 +44,38 @@ cleanup() {
 trap cleanup EXIT
 trap 'error "Failed at line $LINENO (exit code $?)"' ERR
 
-CACHED_DMG_PATH="$SCRIPT_DIR/Codex.dmg"
+CACHED_DMG_PATH="$SCRIPT_DIR/WorkBuddy.dmg"
 CACHED_DMG_METADATA_PATH="$CACHED_DMG_PATH.metadata"
 FRESH_INSTALL=0
 REUSE_CACHED_DMG=1
 PROVIDED_DMG_PATH=""
-INSPECT_ONLY=0
-REPORT_DIR=""
 
 usage() {
     cat <<'HELP'
-Usage: ./install.sh [OPTIONS] [path/to/Codex.dmg]
+Usage: ./install.sh [OPTIONS] [path/to/WorkBuddy.dmg]
 
-Converts the official macOS ChatGPT Desktop app to run on Linux.
+Converts the macOS x64 WorkBuddy AI app to run on Linux.
 
 Options:
   -h, --help     Show this help message and exit
   --fresh        Remove existing install directory and cached DMG before building
-  --reuse-dmg    Reuse cached Codex.dmg when upstream metadata still matches (default)
-  --inspect      Inspect the DMG and write patch/rebuild reports without installing
-  --report-dir DIR
-                 Directory for --inspect reports (default: ./dist-next/rebuild)
+  --reuse-dmg    Reuse cached WorkBuddy.dmg (default)
 
 Environment variables:
-  CODEX_INSTALL_DIR   Override the install directory (default: ./codex-app)
-  CODEX_INSTALL_ALLOW_RUNNING=1
-                      Allow overwriting INSTALL_DIR while Codex is running
-  CODEX_APP_ID        Override Linux app id/bin identity (default: codex-desktop)
-  CODEX_APP_DISPLAY_NAME
-                      Override display name (default: ChatGPT)
-  CODEX_WEBVIEW_PORT  Override webview HTTP port (default: 5175, or 5176 for non-default app ids)
-  CODEX_DMG_REFRESH_MODE=pinned
-                      Reuse an existing cached Codex.dmg verbatim and refuse
-                      network refresh/download when no explicit DMG path is passed
+  WORKBUDDY_INSTALL_DIR
+                      Override the install directory (default: ./workbuddy-ai-app)
+  WORKBUDDY_INSTALL_ALLOW_RUNNING=1
+                      Allow overwriting INSTALL_DIR while WorkBuddy is running
+  WORKBUDDY_APP_ID    Override Linux app id/bin identity (default: workbuddy-ai)
+  WORKBUDDY_APP_DISPLAY_NAME
+                      Override display name (default: WorkBuddy AI)
   ELECTRON_HEADERS_URL
                       Override the Electron headers URL used by @electron/rebuild
                       (default: https://artifacts.electronjs.org/headers/dist)
   ELECTRON_MIRROR     Override the Electron runtime download mirror root
                       (example: https://npmmirror.com/mirrors/electron/)
-  REBUILD_REPORT_DIR  Default report directory for --inspect and rebuild reports
-  CODEX_ACCEPTANCE_OVERRIDE=1
-                      Developer-only promotion override for a completely built
-                      candidate rejected by the shared acceptance profile
-  CODEX_KEEP_REJECTED_CANDIDATE=1
-                      Keep a rejected or safely unpromoted sibling candidate
-                      for diagnostics
-
 After install, launch with:
-  ./codex-app/start.sh
+  ./workbuddy-ai-app/start.sh
 HELP
 }
 
@@ -104,14 +88,6 @@ parse_args() {
                 ;;
             --reuse-dmg)
                 REUSE_CACHED_DMG=1
-                ;;
-            --inspect)
-                INSPECT_ONLY=1
-                ;;
-            --report-dir)
-                shift
-                [ $# -gt 0 ] || error "--report-dir requires a directory"
-                REPORT_DIR="$1"
                 ;;
             -h|--help)
                 usage
@@ -130,47 +106,18 @@ parse_args() {
 }
 
 validate_app_identity() {
-    case "$CODEX_APP_ID" in
+    case "$WORKBUDDY_APP_ID" in
         ""|*[^A-Za-z0-9._-]*)
-            error "CODEX_APP_ID must contain only letters, numbers, dots, underscores, and hyphens"
+            error "WORKBUDDY_APP_ID must contain only letters, numbers, dots, underscores, and hyphens"
             ;;
     esac
 
-    [ -n "$CODEX_APP_DISPLAY_NAME" ] || error "CODEX_APP_DISPLAY_NAME must not be empty"
+    [ -n "$WORKBUDDY_APP_DISPLAY_NAME" ] || error "WORKBUDDY_APP_DISPLAY_NAME must not be empty"
 
-    case "$CODEX_WEBVIEW_PORT" in
-        ""|*[!0-9]*)
-            error "CODEX_WEBVIEW_PORT must be a TCP port number"
-            ;;
-    esac
-    local port_number
-    port_number="$CODEX_WEBVIEW_PORT"
-    while [ "${port_number#0}" != "$port_number" ]; do
-        port_number="${port_number#0}"
-    done
-    [ -n "$port_number" ] || port_number=0
-    if [ "${#port_number}" -gt 5 ] || [ "$port_number" -lt 1 ] || [ "$port_number" -gt 65535 ]; then
-        error "CODEX_WEBVIEW_PORT must be between 1 and 65535"
-    fi
-    CODEX_WEBVIEW_PORT="$port_number"
 }
 
 shell_quote() {
     printf '%q' "$1"
-}
-
-dmg_refresh_mode_is_pinned() {
-    case "${CODEX_DMG_REFRESH_MODE:-auto}" in
-        ""|auto)
-            return 1
-            ;;
-        pinned|pin|1|true|yes)
-            return 0
-            ;;
-        *)
-            error "CODEX_DMG_REFRESH_MODE must be 'auto' or 'pinned'"
-            ;;
-    esac
 }
 
 prepare_install() {
@@ -180,7 +127,6 @@ prepare_install() {
     fi
 
     if [ "$FRESH_INSTALL" -eq 1 ] && [ "$REUSE_CACHED_DMG" -ne 1 ] \
-            && ! dmg_refresh_mode_is_pinned \
             && { [ -e "$CACHED_DMG_PATH" ] || [ -e "$CACHED_DMG_METADATA_PATH" ]; }; then
         info "Removing cached DMG and metadata: $CACHED_DMG_PATH"
         rm -f "$CACHED_DMG_PATH"
@@ -191,7 +137,7 @@ prepare_install() {
 # ---- Check dependencies ----
 check_deps() {
     local missing=()
-    for cmd in python3 curl unzip tar flock; do
+    for cmd in python3 curl unzip tar flock node npm npx rg; do
         command -v "$cmd" &>/dev/null || missing+=("$cmd")
     done
     if ! command -v 7zz &>/dev/null && ! command -v 7z &>/dev/null; then

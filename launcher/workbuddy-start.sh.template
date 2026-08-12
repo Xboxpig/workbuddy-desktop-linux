@@ -1,0 +1,25 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+resolve_script_dir() {
+    local source="${BASH_SOURCE[0]}"
+    local dir
+
+    while [ -L "$source" ]; do
+        dir="$(cd -P "$(dirname "$source")" && pwd)"
+        source="$(readlink "$source")"
+        case "$source" in
+            /*) ;;
+            *) source="$dir/$source" ;;
+        esac
+    done
+
+    cd -P "$(dirname "$source")" && pwd
+}
+
+SCRIPT_DIR="$(resolve_script_dir)"
+export CHROME_DESKTOP="${WORKBUDDY_LINUX_APP_ID}.desktop"
+
+# WorkBuddy ships its own Electron main process and internal sidecars. The
+# Linux Electron binary loads resources/app.asar relative to this directory.
+exec "$SCRIPT_DIR/electron" --no-sandbox --class="$WORKBUDDY_LINUX_APP_ID" "$@"
