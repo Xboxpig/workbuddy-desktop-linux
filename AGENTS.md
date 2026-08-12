@@ -69,6 +69,7 @@ Run the narrowest checks matching the change:
 
 ```bash
 bash -n install.sh launcher/workbuddy-start.sh.template scripts/lib/*.sh
+node --test scripts/lib/workbuddy-asar-patches.test.js
 git diff --check
 PACKAGE_VERSION=5.3.11.2 ./scripts/build-pacman.sh
 pacman -Qip dist/workbuddy-ai-*.pkg.tar.zst

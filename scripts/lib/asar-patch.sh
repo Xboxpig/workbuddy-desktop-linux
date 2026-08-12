@@ -168,6 +168,14 @@ workbuddy_stage_linux_pty() {
     info "Staged WorkBuddy CLI PTY package: $platform_package@$pty_version"
 }
 
+workbuddy_patch_linux_tray_menu() {
+    local main_bundle="$1/main/index.js"
+
+    [ -f "$main_bundle" ] || error "WorkBuddy main bundle is missing: $main_bundle"
+    node "$SCRIPT_DIR/scripts/lib/workbuddy-asar-patches.js" "$main_bundle" >&2 || \
+        error "Could not install the Linux WorkBuddy tray context menu patch"
+}
+
 # ---- Extract and prepare WorkBuddy app.asar ----
 patch_asar() {
     local app_dir="$1"
@@ -197,6 +205,11 @@ patch_asar() {
     # platform-gated by upstream, so deleting these avoids accidental loads.
     rm -rf "$WORK_DIR/app-extracted/node_modules/@tencent/qimei-node"
     find "$WORK_DIR/app-extracted" -name '*.node' -exec sh -c 'file "$1" | grep -q "Mach-O" && rm -f "$1" || true' _ {} \;
+
+    # KDE/Wayland StatusNotifier hosts do not reliably forward Electron's
+    # transient right-click event. Bind the menu directly so the tray always
+    # offers a persistent Quit action after close-to-tray.
+    workbuddy_patch_linux_tray_menu "$WORK_DIR/app-extracted"
 
     # Build native modules in clean environment and copy back
     APP_REQUIRES_PARCEL_WATCHER=0

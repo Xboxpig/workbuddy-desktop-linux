@@ -22,4 +22,10 @@ export CHROME_DESKTOP="${WORKBUDDY_LINUX_APP_ID}.desktop"
 
 # WorkBuddy ships its own Electron main process and internal sidecars. The
 # Linux Electron binary loads resources/app.asar relative to this directory.
-exec "$SCRIPT_DIR/electron" --no-sandbox --class="$WORKBUDDY_LINUX_APP_ID" "$@"
+# `--app-id` is required by Wayland compositors such as KDE Plasma to associate
+# the window with workbuddy-ai.desktop and its WorkBuddy icon. `--class` keeps
+# the same association for X11.
+exec "$SCRIPT_DIR/electron" --no-sandbox \
+    --class="$WORKBUDDY_LINUX_APP_ID" \
+    --app-id="$WORKBUDDY_LINUX_APP_ID" \
+    "$@"
